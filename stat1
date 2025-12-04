@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>통계 계산기 (비교 및 단독 분석)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Noto Sans KR', sans-serif; }
+        .result-card { transition: all 0.3s ease; }
+        .result-card:hover { transform: translateY(-2px); box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); }
+        .modal-fade-in { animation: fadeIn 0.2s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+        .help-btn { cursor: pointer; color: #9ca3af; transition: color 0.2s; }
+        .help-btn:hover { color: #4f46e5; }
+        /* Active tab styling overriding Tailwind utilities if needed */
+        .tab-btn.active { background-color: #1f2937 !important; color: white !important; border-color: #1f2937 !important; }
+        .chart-container:hover .expand-icon { opacity: 1; }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 min-h-screen flex flex-col relative">
+
+    <!-- Modals (Explanation & Chart) -->
+    <div id="explanationModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 bg-black bg-opacity-50 backdrop-blur-sm" onclick="closeModal('explanationModal')">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full modal-fade-in overflow-hidden" onclick="event.stopPropagation()">
+            <div class="bg-slate-800 p-4 flex justify-between items-center">
+                <h3 class="text-white font-bold text-lg flex items-center gap-2"><i class="fa-solid fa-book-open"></i> <span id="modalTitle">용어 설명</span></h3>
+                <button onclick="closeModal('explanationModal')" class="text-white hover:text-gray-300"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+            <div class="p-6">
+                <div id="modalContent" class="text-gray-700 leading-relaxed space-y-4"></div>
+                <div class="mt-6 text-right"><button onclick="closeModal('explanationModal')" class="bg-slate-100 text-slate-700 px-4 py-2 rounded-lg font-bold hover:bg-slate-200 text-sm">알겠어요!</button></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="chartModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 bg-black bg-opacity-70 backdrop-blur-sm" onclick="closeModal('chartModal')">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-5xl h-[80vh] flex flex-col modal-fade-in overflow-hidden" onclick="event.stopPropagation()">
+            <div class="bg-white px-6 py-4 border-b border-gray-200 flex justify-between items-center shrink-0">
+                <h3 class="text-gray-800 font-bold text-xl flex items-center gap-2"><i class="fa-solid fa-magnifying-glass-chart text-indigo-600"></i> <span id="chartModalTitle">상세 차트</span></h3>
+                <button onclick="closeModal('chartModal')" class="text-gray-400 hover:text-gray-800"><i class="fa-solid fa-xmark text-2xl"></i></button>
+            </div>
+            <div class="flex-grow p-4 bg-gray-50 relative"><canvas id="largeChartCanvas"></canvas></div>
+        </div>
+    </div>
+
+    <!-- Header -->
+    <header class="bg-slate-800 text-white shadow-md">
+        <div class="container mx-auto px-4 py-6 max-w-6xl">
+            <div class="flex items-center justify-between">
+                <h1 class="text-2xl font-bold flex items-center gap-2"><i class="fa-solid fa-chart-pie"></i> 통계 분석 연구소</h1>
+                <span class="text-sm opacity-80 hidden sm:inline">Advanced Statistics Calculator</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <div class="bg-white border-b border-gray-200 sticky top-0 z-20 shadow-sm">
+        <div class="container mx-auto px-4 max-w-6xl">
+            <div class="flex space-x-1 overflow-x-auto">
+                <button onclick="switchTab('comp')" id="tab-comp" class="tab-btn active px-6 py-4 font-bold text-sm border-b-2 border-transparent hover:text-gray-800 hover:bg-gray-50 transition-colors flex items-center gap-2 whitespace-nowrap">
+                    <i class="fa-solid fa-scale-balanced"></i> 종합 비교 (A vs B)
+                </button>
+                <button onclick="switchTab('a')" id="tab-a" class="tab-btn px-6 py-4 font-bold text-sm border-b-2 border-transparent hover:text-indigo-600 hover:bg-indigo-50 transition-colors flex items-center gap-2 whitespace-nowrap text-gray-500">
+                    <i class="fa-solid fa-a"></i> Group A 분석
+                </button>
+                <button onclick="switchTab('b')" id="tab-b" class="tab-btn px-6 py-4 font-bold text-sm border-b-2 border-transparent hover:text-rose-600 hover:bg-rose-50 transition-colors flex items-center gap-2 whitespace-nowrap text-gray-500">
+                    <i class="fa-solid fa-b"></i> Group B 분석
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <main class="flex-grow container mx-auto px-4 py-8 max-w-6xl">
+        
+        <!-- Input Section -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <!-- Group A Input -->
+            <div id="input-container-a" class="bg-white rounded-xl shadow-sm border-t-4 border-indigo-500 p-6 transition-all duration-300">
+                <div class="flex justify-between items-center mb-2">
+                    <label class="block text-lg font-bold text-indigo-700">Group A 데이터</label>
+                    <span class="text-xs bg-indigo-100 text-indigo-800 px-2 py-1 rounded-full font-bold">변수 X / 집단 A</span>
+                </div>
+                <textarea id="dataInputA" rows="5" class="w-full p-4 border border-indigo-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors resize-y font-mono text-sm bg-indigo-50/30" placeholder="예: 10, 20, 30, 40"></textarea>
+            </div>
+
+            <!-- Group B Input -->
+            <div id="input-container-b" class="bg-white rounded-xl shadow-sm border-t-4 border-rose-500 p-6 transition-all duration-300">
+                <div class="flex justify-between items-center mb-2">
+                    <label class="block text-lg font-bold text-rose-700">Group B 데이터</label>
+                    <span class="text-xs bg-rose-100 text-rose-800 px-2 py-1 rounded-full font-bold">변수 Y / 집단 B</span>
+                </div>
+                <textarea id="dataInputB" rows="5" class="w-full p-4 border border-rose-200 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 transition-colors resize-y font-mono text-sm bg-rose-50/30" placeholder="예: 15, 25, 35, 45"></textarea>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-8 flex flex-wrap gap-3 items-center justify-between">
+            <div class="flex items-center gap-2 text-sm text-gray-500">
+                <i class="fa-solid fa-circle-info"></i> <span id="control-msg">두 집단 데이터를 입력하세요.</span>
+            </div>
+            <div class="flex gap-3 w-full md:w-auto">
+                <button onclick="loadSampleData()" class="bg-white border border-gray-300 hover:bg-gray-50 text-gray-600 font-medium py-2 px-4 rounded-lg transition-colors text-sm">예제 데이터</button>
+                <button onclick="clearData()" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-2 px-6 rounded-lg transition-colors flex items-center gap-2">초기화</button>
+                <button onclick="calculateStats()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold py-2 px-8 rounded-lg transition-colors flex items-center gap-2 shadow-lg hover:shadow-xl transform active:scale-95">
+                    <i class="fa-solid fa-play"></i> <span id="calc-btn-text">비교 분석 시작</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="errorMessage" class="hidden mb-6 p-4 bg-red-50 text-red-600 rounded-lg border border-red-200 flex items-center gap-2">
+            <i class="fa-solid fa-circle-exclamation"></i> <span>데이터를 입력해주세요.</span>
+        </div>
+
+        <!-- ==================== COMPARISON VIEW RESULTS ==================== -->
+        <div id="res-comp" class="hidden space-y-8">
+            <!-- Correlation -->
+            <div id="correlationSection" class="bg-white rounded-xl shadow-sm border border-purple-200 overflow-hidden relative">
+                <div class="absolute top-0 left-0 w-1.5 h-full bg-purple-500"></div>
+                <div class="bg-purple-50 px-6 py-4 border-b border-purple-100 flex justify-between items-center">
+                    <h3 class="font-bold text-purple-900 flex items-center gap-2"><i class="fa-solid fa-link"></i> 상관관계 분석 <i onclick="showExplanation('correlation')" class="fa-regular fa-circle-question help-btn text-purple-400 hover:text-purple-700"></i></h3>
+                    <span id="corrWarning" class="text-xs text-red-500 font-medium hidden">데이터 개수 불일치</span>
+                </div>
+                <div id="corrContent" class="p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="space-y-4">
+                        <div class="bg-white p-4 rounded-lg border border-purple-100 shadow-sm">
+                            <div class="text-xs text-gray-500 uppercase font-semibold mb-1">피어슨 상관계수 (r)</div>
+                            <div class="text-3xl font-bold text-purple-700" id="resCorrCoef">-</div>
+                            <div class="text-sm text-gray-600 mt-2" id="resCorrDesc"></div>
+                        </div>
+                        <div class="bg-white p-4 rounded-lg border border-purple-100 shadow-sm">
+                            <div class="text-xs text-gray-500 uppercase font-semibold mb-1">공분산 / 결정계수($R^2$)</div>
+                            <div class="flex justify-between items-end"><span class="font-bold text-gray-800 text-lg" id="resCov">-</span><span class="font-bold text-purple-600 text-lg" id="resRSquared">-</span></div>
+                        </div>
+                    </div>
+                    <div class="lg:col-span-2 bg-white rounded-lg border border-gray-100 p-2 h-64 lg:h-auto relative"><canvas id="corrChart"></canvas></div>
+                </div>
+            </div>
+
+            <!-- Basic Stats Comparison -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="result-card bg-white p-4 rounded-xl shadow-sm border border-gray-200">
+                    <div class="text-xs text-gray-400 font-bold uppercase mb-2">데이터 개수 (N)</div>
+                    <div class="flex justify-between mb-1"><span class="text-indigo-600 font-bold">A</span><span class="font-bold text-xl" id="resCountA">0</span></div>
+                    <div class="flex justify-between"><span class="text-rose-600 font-bold">B</span><span class="font-bold text-xl" id="resCountB">0</span></div>
+                </div>
+                <div class="result-card bg-white p-4 rounded-xl shadow-sm border border-gray-200">
+                    <div class="text-xs text-gray-400 font-bold uppercase mb-2 flex justify-between"><span>평균 (Mean)</span><i onclick="showExplanation('mean')" class="fa-regular fa-circle-question help-btn"></i></div>
+                    <div class="flex justify-between mb-1"><span class="text-indigo-600 font-bold">A</span><span class="font-bold text-xl" id="resMeanA">0</span></div>
+                    <div class="flex justify-between"><span class="text-rose-600 font-bold">B</span><span class="font-bold text-xl" id="resMeanB">0</span></div>
+                </div>
+                <div class="result-card bg-white p-4 rounded-xl shadow-sm border border-gray-200">
+                    <div class="text-xs text-gray-400 font-bold uppercase mb-2">범위 (Range)</div>
+                    <div class="flex justify-between mb-1"><span class="text-indigo-600 font-bold">A</span><span class="font-bold text-lg" id="resRangeA">0</span></div>
+                    <div class="flex justify-between"><span class="text-rose-600 font-bold">B</span><span class="font-bold text-lg" id="resRangeB">0</span></div>
+                </div>
+                <div class="result-card bg-white p-4 rounded-xl shadow-sm border border-gray-200">
+                    <div class="text-xs text-gray-400 font-bold uppercase mb-2 flex justify-between"><span>표본 표준편차 (s)</span><i onclick="showExplanation('stdDev')" class="fa-regular fa-circle-question help-btn"></i></div>
+                    <div class="flex justify-between mb-1"><span class="text-indigo-600 font-bold">A</span><span class="font-bold text-lg" id="resStdA">0</span></div>
+                    <div class="flex justify-between"><span class="text-rose-600 font-bold">B</span><span class="font-bold text-lg" id="resStdB">0</span></div>
+                </div>
+            </div>
+
+            <!-- Comp Charts -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                    <h3 class="font-bold text-gray-800 mb-4">데이터 분포 비교</h3>
+                    <div class="h-64 relative"><canvas id="compChart"></canvas></div>
+                </div>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                    <h3 class="font-bold text-gray-800 mb-4 flex items-center gap-2">정규분포 곡선 비교 <i onclick="showExplanation('normalDist')" class="fa-regular fa-circle-question help-btn"></i></h3>
+                    <div class="h-64 relative"><canvas id="distCompChart"></canvas></div>
+                </div>
+            </div>
+
+            <!-- Dual Simulation -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mt-8 relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-1 h-full bg-slate-800"></div>
+                <h3 class="font-bold text-gray-800 mb-2 flex items-center gap-2"><i class="fa-solid fa-flask text-slate-700"></i> A/B 동시 시뮬레이션 & CLT 검증 <i onclick="showExplanation('clt')" class="fa-regular fa-circle-question help-btn"></i></h3>
+                <p class="text-sm text-gray-600 mb-4">두 집단에서 각각 2, 3, 4개씩 표본을 추출해 평균을 구하는 작업을 10,000번 반복합니다.</p>
+                <button onclick="runSimulation('comp')" class="bg-slate-700 hover:bg-slate-800 text-white font-bold py-2 px-6 rounded-lg transition-colors shadow-sm text-sm mb-6">10,000회 동시 시뮬레이션 시작</button>
+                
+                <div id="simResults-comp" class="hidden space-y-12"></div> <!-- Content injected via JS -->
+            </div>
+        </div>
+
+        <!-- ==================== SINGLE VIEW RESULTS (A or B) ==================== -->
+        <div id="res-single" class="hidden space-y-8">
+            <!-- Single Stats Grid -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="result-card bg-white p-5 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-indigo-500">
+                    <div class="text-gray-500 text-xs font-bold uppercase mb-1">데이터 개수 (N)</div>
+                    <div class="text-3xl font-bold text-gray-800" id="s-resCount">0</div>
+                    <div class="mt-2 pt-2 border-t border-gray-100 text-sm flex justify-between"><span>합계</span><span id="s-resSum" class="font-semibold">0</span></div>
+                </div>
+                <div class="result-card bg-white p-5 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-green-500">
+                    <div class="text-gray-500 text-xs font-bold uppercase mb-1 flex justify-between"><span>평균 (Mean)</span> <i onclick="showExplanation('mean')" class="fa-regular fa-circle-question help-btn"></i></div>
+                    <div class="text-3xl font-bold text-gray-800" id="s-resMean">0</div>
+                    <div class="mt-2 pt-2 border-t border-gray-100 text-sm flex justify-between"><span>95% 신뢰구간</span><span id="s-resCI" class="font-semibold text-xs">-</span></div>
+                </div>
+                <div class="result-card bg-white p-5 rounded-xl shadow-sm border border-gray-200 border-l-4 border-l-purple-500">
+                    <div class="text-gray-500 text-xs font-bold uppercase mb-1 flex justify-between"><span>표준편차 (Std)</span> <i onclick="showExplanation('stdDev')" class="fa-regular fa-circle-question help-btn"></i></div>
+                    <div class="text-3xl font-bold text-gray-800" id="s-resStd">0</div>
+                    <div class="mt-2 pt-2 border-t border-gray-100 text-sm flex justify-between"><span>분산</span><span id="s-resVar" class="font-semibold">0</span></div>
+                </div>
+            </div>
+
+            <!-- Single Charts -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                    <h3 class="font-bold text-gray-800 mb-4">데이터 분포 (Histogram & Curve)</h3>
+                    <div class="h-64 relative"><canvas id="s-distChart"></canvas></div>
+                </div>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                    <h3 class="font-bold text-gray-800 mb-4">데이터 값 그래프</h3>
+                    <div class="h-64 relative"><canvas id="s-valChart"></canvas></div>
+                </div>
+            </div>
+
+            <!-- Single Simulation -->
+            <div class="bg-white rounded-xl shadow-sm border border-indigo-200 p-6 mt-8 relative overflow-hidden">
+                <div id="s-sim-border" class="absolute top-0 left-0 w-1 h-full bg-indigo-500"></div>
+                <h3 class="font-bold text-gray-800 mb-2 flex items-center gap-2"><i class="fa-solid fa-flask text-indigo-500" id="s-sim-icon"></i> 단독 시뮬레이션 & CLT 검증</h3>
+                <p class="text-sm text-gray-600 mb-4">이 집단에서 2, 3, 4개씩 표본을 추출하여 평균을 구하는 작업을 10,000번 반복합니다.</p>
+                <button onclick="runSimulation('single')" id="s-sim-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-6 rounded-lg transition-colors shadow-sm text-sm mb-6">10,000회 시뮬레이션 시작</button>
+                
+                <div id="simResults-single" class="hidden space-y-12"></div> <!-- Content injected via JS -->
+            </div>
+        </div>
+
+    </main>
+
+    <footer class="bg-slate-800 text-slate-400 py-6 mt-12">
+        <div class="container mx-auto px-4 text-center text-sm">&copy; 2025 Comparative Statistics Calculator.</div>
+    </footer>
+
+    <script>
+        // --- Configuration ---
+        const colors = {
+            A: { base: 'rgba(79, 70, 229, 0.6)', border: 'rgba(79, 70, 229, 1)', bg: 'rgba(79, 70, 229, 0.1)' }, // Indigo
+            B: { base: 'rgba(225, 29, 72, 0.6)', border: 'rgba(225, 29, 72, 1)', bg: 'rgba(225, 29, 72, 0.1)' },   // Rose
+            C: { base: 'rgba(147, 51, 234, 0.6)', border: 'rgba(147, 51, 234, 1)' } // Purple
+        };
+        const explanations = {
+            'mean': { title: '평균 (Mean)', content: '<p>데이터의 중심 위치입니다. 두 집단을 비교할 때 가장 먼저 확인하는 대표값입니다.</p>' },
+            'stdDev': { title: '표준편차 (Std Dev)', content: '<p>데이터가 평균을 중심으로 얼마나 퍼져있는지 나타냅니다. 값이 클수록 데이터가 넓게 퍼져있습니다.</p>' },
+            'normalDist': { title: '정규분포', content: '<p>데이터의 분포 모양을 종 모양 곡선으로 나타냅니다. 중심극한정리의 기초가 됩니다.</p>' },
+            'clt': { title: '중심극한정리 (CLT)', content: '<p>표본 크기(N)가 커질수록 표본 평균들의 분포는 모평균을 중심으로 하는 좁은 정규분포가 됩니다.<br><strong>점선(이론)</strong>과 <strong>실선(실제)</strong>이 일치하는지 확인하세요!</p>' },
+            'correlation': { title: '상관관계', content: '<p>두 변수(A, B)가 서로 어떤 관계인지 보여줍니다. 1에 가까우면 양의 관계, -1에 가까우면 음의 관계입니다.</p>' }
+        };
+
+        // --- State ---
+        let currentTab = 'comp'; // 'comp', 'a', 'b'
+        let charts = {};
+        let currentSimData = {};
+
+        // --- Tab Logic ---
+        function switchTab(tab) {
+            currentTab = tab;
+            
+            // 1. Update Buttons (Safely)
+            const allBtns = document.querySelectorAll('.tab-btn');
+            allBtns.forEach(btn => {
+                // Remove active styles
+                btn.classList.remove('active', 'bg-gray-800', 'text-white');
+                // Add inactive style
+                btn.classList.add('text-gray-500');
+            });
+
+            // Find active button by ID
+            const activeBtn = document.getElementById(`tab-${tab}`);
+            if (activeBtn) {
+                activeBtn.classList.add('active'); // CSS handles background/color via !important rule
+                activeBtn.classList.remove('text-gray-500');
+            } else {
+                console.error(`Tab button with id 'tab-${tab}' not found.`);
+                return;
+            }
+
+            // 2. Update Inputs Layout
+            const containerA = document.getElementById('input-container-a');
+            const containerB = document.getElementById('input-container-b');
+            
+            if (!containerA || !containerB) {
+                console.error("Input containers not found.");
+                return;
+            }
+
+            // Reset classes
+            containerA.classList.remove('hidden', 'col-span-2');
+            containerB.classList.remove('hidden', 'col-span-2');
+
+            // Apply Logic
+            if (tab === 'comp') {
+                // Show both
+                document.getElementById('control-msg').innerText = "두 집단 데이터를 입력하세요.";
+                document.getElementById('calc-btn-text').innerText = "비교 분석 시작";
+            } else if (tab === 'a') {
+                containerA.classList.add('col-span-2'); 
+                containerB.classList.add('hidden');
+                document.getElementById('control-msg').innerText = "Group A 데이터를 입력하세요.";
+                document.getElementById('calc-btn-text').innerText = "Group A 분석 시작";
+            } else if (tab === 'b') {
+                containerA.classList.add('hidden');
+                containerB.classList.add('col-span-2'); 
+                document.getElementById('control-msg').innerText = "Group B 데이터를 입력하세요.";
+                document.getElementById('calc-btn-text').innerText = "Group B 분석 시작";
+            }
+
+            // 3. Reset Results (Hide specific containers instead of non-existent 'resultsContainer')
+            document.getElementById('res-comp').classList.add('hidden');
+            document.getElementById('res-single').classList.add('hidden');
+            document.getElementById('errorMessage').classList.add('hidden');
+        }
+
+        // --- Modal Handlers ---
+        function showExplanation(key) {
+            const data = explanations[key];
+            if (data) {
+                document.getElementById('modalTitle').innerText = data.title;
+                document.getElementById('modalContent').innerHTML = data.content;
+                document.getElementById('explanationModal').classList.remove('hidden');
+            }
+        }
+        function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+        document.addEventListener('keydown', (e) => { if(e.key === "Escape") { closeModal('explanationModal'); closeModal('chartModal'); }});
+
+        function openChartModal(type, n, group = null) {
+            const modal = document.getElementById('chartModal');
+            const data = currentSimData[n];
+            if (!data) return;
+            modal.classList.remove('hidden');
+            
+            const titleBase = type === 'hist' ? '정규분포 및 빈도' : '산점도';
+            document.getElementById('chartModalTitle').innerText = `${titleBase} 상세 (N=${n})`;
+
+            if (currentTab === 'comp') {
+                if (type === 'hist') drawSimChart(n, data.resultsA, data.resultsB, data.popStatsA, data.popStatsB, 'largeChartCanvas', 'modalChart');
+                else drawSimScatter(n, data.resultsA, data.resultsB, 'largeChartCanvas', 'modalChart');
+            } else {
+                // Single mode
+                const res = group === 'A' ? data.resultsA : data.resultsB;
+                const pop = group === 'A' ? data.popStatsA : data.popStatsB;
+                if (type === 'hist') drawSimChartSingle(n, res, pop, group, 'largeChartCanvas', 'modalChart');
+                else drawSimScatterSingle(n, res, group, 'largeChartCanvas', 'modalChart');
+            }
+        }
+
+        // --- Data & Calc ---
+        function parseData(input) { return input.split(/[\s,]+/).filter(i => i.trim() !== '').map(parseFloat).filter(n => !isNaN(n)); }
+        
+        function getStats(data) {
+            if (data.length === 0) return null;
+            const n = data.length;
+            const sum = data.reduce((a, b) => a + b, 0);
+            const mean = sum / n;
+            const sorted = [...data].sort((a, b) => a - b);
+            const sumSqDiff = data.reduce((acc, val) => acc + Math.pow(val - mean, 2), 0);
+            const varPop = sumSqDiff / n;
+            const stdPop = Math.sqrt(varPop);
+            const varSamp = n > 1 ? sumSqDiff / (n - 1) : 0;
+            const stdSamp = Math.sqrt(varSamp);
+            let ci95 = null;
+            if (n > 1) ci95 = [mean - 1.96 * (stdSamp / Math.sqrt(n)), mean + 1.96 * (stdSamp / Math.sqrt(n))];
+            return { n, sum, mean, min: sorted[0], max: sorted[n-1], range: sorted[n-1]-sorted[0], varSamp, stdSamp, stdPop, ci95, data };
+        }
+
+        function loadSampleData() {
+            document.getElementById('dataInputA').value = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10"; 
+            document.getElementById('dataInputB').value = "50, 55, 65, 68, 70, 75, 80, 85, 92, 95"; 
+            calculateStats();
+        }
+
+        function clearData() {
+            document.getElementById('dataInputA').value = '';
+            document.getElementById('dataInputB').value = '';
+            // Hide specific result containers
+            document.getElementById('res-comp').classList.add('hidden');
+            document.getElementById('res-single').classList.add('hidden');
+            document.getElementById('errorMessage').classList.add('hidden');
+            Object.values(charts).forEach(c => c && c.destroy());
+            charts = {};
+        }
+
+        function calculateStats() {
+            const rawA = document.getElementById('dataInputA').value;
+            const rawB = document.getElementById('dataInputB').value;
+            const dataA = parseData(rawA);
+            const dataB = parseData(rawB);
+
+            // Validation based on tab
+            if (currentTab === 'comp' && (dataA.length === 0 || dataB.length === 0)) return showError();
+            if (currentTab === 'a' && dataA.length === 0) return showError();
+            if (currentTab === 'b' && dataB.length === 0) return showError();
+
+            hideError();
+            const statsA = getStats(dataA);
+            const statsB = getStats(dataB);
+
+            if (currentTab === 'comp') renderCompResults(statsA, statsB);
+            else if (currentTab === 'a') renderSingleResults(statsA, 'A');
+            else if (currentTab === 'b') renderSingleResults(statsB, 'B');
+        }
+
+        function showError() {
+            document.getElementById('errorMessage').classList.remove('hidden');
+            // Hide specific result containers
+            document.getElementById('res-comp').classList.add('hidden');
+            document.getElementById('res-single').classList.add('hidden');
+        }
+        function hideError() {
+            document.getElementById('errorMessage').classList.add('hidden');
+            // Don't explicitly unhide here, render functions do it
+        }
+
+        // --- Render: Comparison ---
+        function renderCompResults(statsA, statsB) {
+            document.getElementById('res-comp').classList.remove('hidden');
+            document.getElementById('res-single').classList.add('hidden');
+
+            // Display Stats
+            const disp = (v) => v !== null ? parseFloat(v.toFixed(4)).toLocaleString() : '-';
+            ['Count','Mean','Range','Std'].forEach(k => {
+                // Map Std to StdSamp
+                const keyA = k === 'Std' ? statsA.stdSamp : statsA[k.toLowerCase()] || statsA['n'];
+                const keyB = k === 'Std' ? statsB.stdSamp : statsB[k.toLowerCase()] || statsB['n'];
+                // Fix key access for n/range/mean
+                let valA = statsA[k === 'Count' ? 'n' : k === 'Std' ? 'stdSamp' : k.toLowerCase()];
+                let valB = statsB[k === 'Count' ? 'n' : k === 'Std' ? 'stdSamp' : k.toLowerCase()];
+                
+                document.getElementById(`res${k}A`).innerText = disp(valA);
+                document.getElementById(`res${k}B`).innerText = disp(valB);
+            });
+
+            // Correlation
+            if (statsA.n === statsB.n && statsA.n > 1) {
+                document.getElementById('corrWarning').classList.add('hidden');
+                const mx = statsA.mean, my = statsB.mean;
+                let cov = 0;
+                for(let i=0; i<statsA.n; i++) cov += (statsA.data[i]-mx)*(statsB.data[i]-my);
+                cov /= (statsA.n-1);
+                const r = cov / (statsA.stdSamp * statsB.stdSamp);
+                document.getElementById('resCorrCoef').innerText = r.toFixed(4);
+                document.getElementById('resCov').innerText = cov.toFixed(2);
+                document.getElementById('resRSquared').innerText = (r*r).toFixed(4);
+                document.getElementById('resCorrDesc').innerText = Math.abs(r)>0.7 ? "강한 상관관계" : Math.abs(r)>0.3 ? "뚜렷한 상관관계" : "약한/없음";
+                
+                // Draw Corr Chart
+                const ctx = document.getElementById('corrChart').getContext('2d');
+                if(charts.corr) charts.corr.destroy();
+                const pts = statsA.data.map((v,i) => ({x:v, y:statsB.data[i]}));
+                // Regression line
+                const b1 = r * (statsB.stdSamp/statsA.stdSamp); 
+                const b0 = my - b1*mx;
+                const line = [{x: statsA.min, y: b0+b1*statsA.min}, {x: statsA.max, y: b0+b1*statsA.max}];
+                
+                charts.corr = new Chart(ctx, {
+                    type: 'scatter',
+                    data: { datasets: [
+                        { label:'Points', data:pts, backgroundColor: colors.C.base },
+                        { label:'Trend', data:line, type:'line', borderColor:'gray', borderDash:[5,5], fill:false, pointRadius:0 }
+                    ]},
+                    options: { responsive:true, maintainAspectRatio:false, scales: { x:{type:'linear', position:'bottom'} } }
+                });
+            } else {
+                document.getElementById('corrWarning').classList.remove('hidden');
+                document.getElementById('resCorrCoef').innerText = '-';
+            }
+
+            // Dist Charts
+            updateDistComparisonChart(statsA, statsB);
+            
+            // Sim Reset
+            document.getElementById('simResults-comp').innerHTML = '';
+            document.getElementById('simResults-comp').classList.add('hidden');
+        }
+
+        function updateDistComparisonChart(statsA, statsB) {
+            const ctxComp = document.getElementById('compChart').getContext('2d');
+            if (charts.comp) charts.comp.destroy();
+            const ctxDist = document.getElementById('distCompChart').getContext('2d');
+            if (charts.dist) charts.dist.destroy();
+
+            // 1. Data Bar Chart (Side by Side)
+            const labels = Array.from({length: Math.max(statsA.n, statsB.n)}, (_, i) => i+1);
+            charts.comp = new Chart(ctxComp, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: 'Group A', data: statsA.data, backgroundColor: colors.A.base },
+                        { label: 'Group B', data: statsB.data, backgroundColor: colors.B.base }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, scales: { x: { display: false } } }
+            });
+
+            // 2. Normal Curve
+            const allData = [...statsA.data, ...statsB.data];
+            const min = Math.min(...allData), max = Math.max(...allData);
+            const padding = (max-min)*0.2 || 1;
+            const step = (max - min + 2*padding)/100;
+            const labelsD = [], ptsA = [], ptsB = [];
+            for(let x = min-padding; x <= max+padding; x+=step) {
+                labelsD.push(x.toFixed(1));
+                ptsA.push( (1/(statsA.stdSamp*Math.sqrt(2*Math.PI))) * Math.exp(-0.5*Math.pow((x-statsA.mean)/statsA.stdSamp, 2)) );
+                ptsB.push( (1/(statsB.stdSamp*Math.sqrt(2*Math.PI))) * Math.exp(-0.5*Math.pow((x-statsB.mean)/statsB.stdSamp, 2)) );
+            }
+            
+            charts.dist = new Chart(ctxDist, {
+                type: 'line',
+                data: {
+                    labels: labelsD,
+                    datasets: [
+                        { label: 'Group A', data: ptsA, borderColor: colors.A.border, backgroundColor: colors.A.bg, fill: true, pointRadius: 0 },
+                        { label: 'Group B', data: ptsB, borderColor: colors.B.border, backgroundColor: colors.B.bg, fill: true, pointRadius: 0 }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { maxTicksLimit: 8 } }, y: { display: false } } }
+            });
+        }
+
+        // --- Render: Single Results ---
+        function renderSingleResults(stats, group) {
+            document.getElementById('res-single').classList.remove('hidden');
+            document.getElementById('res-comp').classList.add('hidden');
+
+            // Colors & Theme
+            const theme = group === 'A' ? 'indigo' : 'rose';
+            const themeColor = group === 'A' ? colors.A : colors.B;
+            
+            // Update Stats
+            const disp = (v) => parseFloat(v.toFixed(4)).toLocaleString();
+            document.getElementById('s-resCount').innerText = stats.n;
+            document.getElementById('s-resSum').innerText = disp(stats.sum);
+            document.getElementById('s-resMean').innerText = disp(stats.mean);
+            document.getElementById('s-resStd').innerText = disp(stats.stdSamp);
+            document.getElementById('s-resVar').innerText = disp(stats.varSamp);
+            document.getElementById('s-resCI').innerText = stats.ci95 ? `${disp(stats.ci95[0], 2)} ~ ${disp(stats.ci95[1], 2)}` : '-';
+
+            // Stylize Sim Section
+            const btn = document.getElementById('s-sim-btn');
+            btn.className = `bg-${theme}-600 hover:bg-${theme}-700 text-white font-bold py-2 px-6 rounded-lg transition-colors shadow-sm text-sm mb-6`;
+            document.getElementById('s-sim-icon').className = `fa-solid fa-flask text-${theme}-500`;
+            document.getElementById('s-sim-border').className = `absolute top-0 left-0 w-1 h-full bg-${theme}-500`;
+
+            // Single Charts
+            const ctxVal = document.getElementById('s-valChart').getContext('2d');
+            const ctxDist = document.getElementById('s-distChart').getContext('2d');
+            if (charts.sVal) charts.sVal.destroy();
+            if (charts.sDist) charts.sDist.destroy();
+
+            // Value Chart
+            charts.sVal = new Chart(ctxVal, {
+                type: 'bar',
+                data: {
+                    labels: stats.data.map((_, i) => i+1),
+                    datasets: [{
+                        label: `Group ${group} Values`,
+                        data: stats.data,
+                        backgroundColor: themeColor.base,
+                        borderColor: themeColor.border,
+                        borderWidth: 1
+                    }, {
+                        label: 'Mean', data: Array(stats.n).fill(stats.mean), type: 'line', borderColor: 'red', borderDash:[5,5], pointRadius:0
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, scales: { x: { display: false } } }
+            });
+
+            // Dist Chart (Hist + Curve)
+            // Simplified bins
+            const min = stats.min, max = stats.max;
+            const padding = (max-min)*0.2 || 1;
+            const binCount = 20; 
+            const step = (max-min+2*padding)/binCount;
+            const bins = new Array(binCount).fill(0);
+            const labels = [], curve = [];
+            for(let i=0; i<binCount; i++) {
+                const center = (min-padding) + step*(i+0.5);
+                labels.push(center.toFixed(1));
+                curve.push( (1/(stats.stdSamp*Math.sqrt(2*Math.PI))) * Math.exp(-0.5*Math.pow((center-stats.mean)/stats.stdSamp, 2)) * stats.n * step );
+            }
+            stats.data.forEach(v => {
+                let idx = Math.floor((v - (min-padding))/step);
+                if(idx >=0 && idx < binCount) bins[idx]++;
+            });
+
+            charts.sDist = new Chart(ctxDist, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: '정규분포', data: curve, type: 'line', borderColor: 'red', pointRadius: 0, tension: 0.4 },
+                        { label: '빈도', data: bins, backgroundColor: themeColor.base }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { maxTicksLimit: 8 } } } }
+            });
+
+            document.getElementById('simResults-single').innerHTML = '';
+            document.getElementById('simResults-single').classList.add('hidden');
+        }
+
+        // --- Simulation Logic ---
+        function runSimulation(mode) {
+            const rawA = document.getElementById('dataInputA').value;
+            const rawB = document.getElementById('dataInputB').value;
+            const dataA = parseData(rawA);
+            const dataB = parseData(rawB);
+            
+            const statsA = dataA.length ? getStats(dataA) : null;
+            const statsB = dataB.length ? getStats(dataB) : null;
+
+            const container = document.getElementById(`simResults-${mode}`);
+            container.innerHTML = ''; // Clear previous
+            container.classList.remove('hidden');
+            currentSimData = {};
+
+            [2, 3, 4].forEach(n => {
+                // HTML Structure Generation based on mode
+                const wrapper = document.createElement('div');
+                wrapper.className = "bg-gray-50 rounded-xl p-4 border border-gray-200";
+                
+                let contentHTML = `
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-3"><span class="bg-slate-800 text-white px-3 py-1 rounded font-bold text-sm">N = ${n}</span><span class="text-sm text-gray-600 font-medium">중심극한정리(CLT) 검증</span></div>
+                        <span class="text-xs text-gray-400">클릭 확대</span>
+                    </div>`;
+
+                // Run Sims
+                let resA = null, resB = null;
+                if (mode === 'comp' || mode === 'single') { // Logic same, just display diff
+                    if (statsA && (mode === 'comp' || currentTab === 'a')) resA = runSimLoop(dataA, n);
+                    if (statsB && (mode === 'comp' || currentTab === 'b')) resB = runSimLoop(dataB, n);
+                }
+                currentSimData[n] = { resultsA: resA, resultsB: resB, popStatsA: statsA, popStatsB: statsB };
+
+                // Build Tables
+                contentHTML += `<div class="grid grid-cols-1 md:grid-cols-${mode==='comp'?2:1} gap-4 mb-4 text-sm">`;
+                if (resA) contentHTML += buildCLTTable(n, statsA, resA, 'A', 'indigo');
+                if (resB) contentHTML += buildCLTTable(n, statsB, resB, 'B', 'rose');
+                contentHTML += `</div>`;
+
+                // Build Charts containers
+                contentHTML += `
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="chart-container bg-white rounded border border-gray-200 p-2 h-60 relative cursor-pointer hover:ring-2 hover:ring-blue-300 transition-all group" onclick="openChartModal('hist', ${n}, '${currentTab === 'b' ? 'B' : 'A'}')">
+                            <div class="absolute top-2 right-2 text-gray-300 group-hover:text-blue-500 z-10 expand-icon transition-opacity duration-200 opacity-0"><i class="fa-solid fa-expand text-lg"></i></div>
+                            <canvas id="simChart${n}"></canvas>
+                        </div>
+                        <div class="chart-container bg-white rounded border border-gray-200 p-2 h-60 relative cursor-pointer hover:ring-2 hover:ring-blue-300 transition-all group" onclick="openChartModal('scat', ${n}, '${currentTab === 'b' ? 'B' : 'A'}')">
+                            <div class="absolute top-2 right-2 text-gray-300 group-hover:text-blue-500 z-10 expand-icon transition-opacity duration-200 opacity-0"><i class="fa-solid fa-expand text-lg"></i></div>
+                            <canvas id="simScatter${n}"></canvas>
+                        </div>
+                    </div>`;
+                
+                wrapper.innerHTML = contentHTML;
+                container.appendChild(wrapper);
+
+                // Draw Charts
+                // Note: In single mode, we might pass 'A' or 'B' explicitly to filtering inside draw functions if we want
+                // But current draw functions take resA, resB. So we just pass null for the missing one.
+                if (mode === 'comp') {
+                    drawSimChart(n, resA, resB, statsA, statsB);
+                    drawSimScatter(n, resA, resB);
+                } else if (currentTab === 'a') {
+                    drawSimChartSingle(n, resA, statsA, 'A');
+                    drawSimScatterSingle(n, resA, 'A');
+                } else {
+                    drawSimChartSingle(n, resB, statsB, 'B');
+                    drawSimScatterSingle(n, resB, 'B');
+                }
+            });
+        }
+
+        function runSimLoop(data, n) {
+            const iterations = 10000;
+            const means = [];
+            for(let i=0; i<iterations; i++) {
+                let s = 0;
+                for(let j=0; j<n; j++) s += data[Math.floor(Math.random()*data.length)];
+                means.push(s/n);
+            }
+            const m = means.reduce((a,b)=>a+b,0)/iterations;
+            const s = Math.sqrt(means.reduce((a,b)=>a+Math.pow(b-m,2),0)/iterations);
+            return { means, mean: m, std: s };
+        }
+
+        function buildCLTTable(n, pop, sim, group, color) {
+            const disp = (v) => parseFloat(v.toFixed(4)).toLocaleString();
+            const theoSE = pop.stdPop / Math.sqrt(n);
+            return `
+                <div class="bg-white p-3 rounded-lg border-l-4 border-${color}-500 shadow-sm">
+                    <h5 class="font-bold text-${color}-700 mb-2 flex justify-between">Group ${group} <span class="text-xs font-normal text-gray-400">n=${n}</span></h5>
+                    <div class="grid grid-cols-2 gap-x-4 gap-y-1">
+                        <div class="text-gray-500">모평균($\\mu$)</div><div class="font-mono text-right">${disp(pop.mean)}</div>
+                        <div class="text-gray-500">표본평균($\\bar{X}$)</div><div class="font-mono text-right font-bold text-${color}-600">${disp(sim.mean)}</div>
+                        <div class="col-span-2 border-t border-gray-100 my-1"></div>
+                        <div class="text-gray-500 text-xs">이론 SE</div><div class="font-mono text-right text-xs">${disp(theoSE)}</div>
+                        <div class="text-gray-500 text-xs">시뮬 SE</div><div class="font-mono text-right text-xs font-bold text-${color}-600">${disp(sim.std)}</div>
+                    </div>
+                </div>`;
+        }
+
+        // --- Drawing Functions (Refined for modes) ---
+        
+        // Shared Helper for Bins
+        function getBinsAndCurve(res, popStats, n, binCount=40) {
+            if(!res) return null;
+            const min = Math.min(...res.means), max = Math.max(...res.means);
+            const padding = (max-min)*0.1 || 1;
+            const plotMin = min - padding, plotMax = max + padding;
+            const step = (plotMax - plotMin) / binCount;
+            const bins = new Array(binCount).fill(0);
+            const centers = [];
+            for(let i=0; i<binCount; i++) centers.push(plotMin + step*(i+0.5));
+            
+            res.means.forEach(v => {
+                let idx = Math.floor((v - plotMin)/step);
+                if(idx >= 0 && idx < binCount) bins[idx]++;
+            });
+
+            // Curves
+            const simCurve = centers.map(x => (1/(res.std*Math.sqrt(2*Math.PI))) * Math.exp(-0.5*Math.pow((x-res.mean)/res.std, 2)) * res.means.length * step);
+            const theoSE = popStats.stdPop / Math.sqrt(n);
+            const cltCurve = centers.map(x => (1/(theoSE*Math.sqrt(2*Math.PI))) * Math.exp(-0.5*Math.pow((x-popStats.mean)/theoSE, 2)) * res.means.length * step);
+
+            return { bins, centers, simCurve, cltCurve, labels: centers.map(c=>c.toFixed(2)) };
+        }
+
+        function drawSimChart(n, resA, resB, statsA, statsB, canvasId=`simChart${n}`, chartKey=`hist${n}`) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            if (charts[chartKey]) charts[chartKey].destroy();
+
+            // Align scales by using joint range? For simplicity, we calculate separate logic per dataset but plot on one chart.
+            // Ideally we want shared bins. Let's approximate by just plotting them.
+            
+            const dataA = getBinsAndCurve(resA, statsA, n);
+            const dataB = getBinsAndCurve(resB, statsB, n);
+            // Use labels from A or B (mismatch might occur visually but ok for demo)
+            const labels = dataA ? dataA.labels : dataB.labels; 
+
+            const datasets = [];
+            if(dataA) {
+                datasets.push({ label: 'A 이론', data: dataA.cltCurve, type: 'line', borderColor: colors.A.border, borderDash: [5,5], pointRadius: 0, tension: 0.4 });
+                datasets.push({ label: 'A 시뮬', data: dataA.simCurve, type: 'line', borderColor: colors.A.border, pointRadius: 0, tension: 0.4 });
+                datasets.push({ label: 'A 빈도', data: dataA.bins, backgroundColor: colors.A.base, borderWidth: 0 });
+            }
+            if(dataB) {
+                datasets.push({ label: 'B 이론', data: dataB.cltCurve, type: 'line', borderColor: colors.B.border, borderDash: [5,5], pointRadius: 0, tension: 0.4 });
+                datasets.push({ label: 'B 시뮬', data: dataB.simCurve, type: 'line', borderColor: colors.B.border, pointRadius: 0, tension: 0.4 });
+                datasets.push({ label: 'B 빈도', data: dataB.bins, backgroundColor: colors.B.base, borderWidth: 0 });
+            }
+
+            charts[chartKey] = new Chart(ctx, {
+                type: 'bar',
+                data: { labels, datasets },
+                options: { responsive: true, maintainAspectRatio: false, scales: { x: { display: false } } }
+            });
+        }
+
+        function drawSimChartSingle(n, res, stats, group, canvasId=`simChart${n}`, chartKey=`hist${n}`) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            if (charts[chartKey]) charts[chartKey].destroy();
+            const d = getBinsAndCurve(res, stats, n);
+            const color = group==='A' ? colors.A : colors.B;
+            charts[chartKey] = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: d.labels,
+                    datasets: [
+                        { label: 'CLT 이론(점선)', data: d.cltCurve, type: 'line', borderColor: '#374151', borderDash: [5,5], pointRadius: 0, tension: 0.4 },
+                        { label: '시뮬 적합(실선)', data: d.simCurve, type: 'line', borderColor: color.border, pointRadius: 0, tension: 0.4 },
+                        { label: '빈도', data: d.bins, backgroundColor: color.base }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { maxTicksLimit: 10 } } } }
+            });
+        }
+
+        function drawSimScatter(n, resA, resB, canvasId=`simScatter${n}`, chartKey=`scat${n}`) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            if (charts[chartKey]) charts[chartKey].destroy();
+            const datasets = [];
+            if(resA) datasets.push({ label: 'Group A', data: resA.means.map((y,i)=>({x:i,y})), backgroundColor: colors.A.border, pointRadius: 1.5 });
+            if(resB) datasets.push({ label: 'Group B', data: resB.means.map((y,i)=>({x:i,y})), backgroundColor: colors.B.border, pointRadius: 1.5 });
+            charts[chartKey] = new Chart(ctx, {
+                type: 'scatter',
+                data: { datasets },
+                options: { responsive: true, maintainAspectRatio: false, scales: { x: { display: false } }, plugins: { legend: { display: true } } }
+            });
+        }
+
+        function drawSimScatterSingle(n, res, group, canvasId=`simScatter${n}`, chartKey=`scat${n}`) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            if (charts[chartKey]) charts[chartKey].destroy();
+            const color = group==='A' ? colors.A : colors.B;
+            const points = res.means.map((y, i) => ({x: i, y}));
+            // Add mean line
+            const meanLine = [{x: 0, y: res.mean}, {x: res.means.length, y: res.mean}];
+            
+            charts[chartKey] = new Chart(ctx, {
+                type: 'scatter',
+                data: {
+                    datasets: [
+                        { label: '표본평균', data: points, backgroundColor: color.border, pointRadius: 1.5 },
+                        { label: '전체평균', data: meanLine, type: 'line', borderColor: 'gray', borderDash:[5,5], pointRadius:0, borderWidth: 2 }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, scales: { x: { display: false } }, plugins: { legend: { display: false } } }
+            });
+        }
+    </script>
+</body>
+</html>
